@@ -44,6 +44,10 @@ export const AUDIT_ACTION_LABELS = {
   'admin_user.created': 'Admin created',
   'admin_user.updated': 'Admin updated',
   'admin_user.bootstrapped': 'Super Admin bootstrapped',
+  'admin_invitation.created': 'Invitation sent',
+  'admin_invitation.resent': 'Invitation resent',
+  'admin_invitation.revoked': 'Invitation revoked',
+  'admin_invitation.accepted': 'Invitation accepted',
 };
 
 const titleCase = (text) =>

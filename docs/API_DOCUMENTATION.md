@@ -431,13 +431,29 @@ Permanent (hard) delete of the row and its personal data. Allowed for admins of 
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/users` | List admins with their applications |
-| POST | `/users` | Create an admin |
+| GET | `/users` | List admins with their applications (`hasPassword` says whether they can sign in yet) |
+| POST | `/users` | **Gone (410).** Administrators are added by invitation, never created directly |
 | PATCH | `/users/:id` | Change name, Super Admin flag, status or applications |
+| POST | `/users/:id/activation-invitation` | Email an existing admin who has **no password** a one-time link to choose one |
 
-**`POST /users`** body: `email` (required, normalized to lower case), `displayName` (optional, ≤ 120), `isSuperAdmin` (optional boolean), `applications` (list of slugs; required and non-empty unless `isSuperAdmin`). Returns `201` with the admin. `409` if the email exists (case-insensitive).
+**`PATCH /users/:id`** body — at least one of `displayName` (string or `null`), `isSuperAdmin`, `status` (`active` | `disabled`), `applications` (the **full new list**; grants and revocations take effect on the next request). `409` for self-disable / self-demote or removing the last Super Admin.
 
-**`PATCH /users/:id`** body — at least one of `displayName` (string or `null`), `isSuperAdmin`, `status` (`active` | `disabled`), `applications` (the **full new list**; grants and revocations take effect on the next request). `409` for self-disable / self-demote or removing the last Super Admin. Admins cannot be deleted.
+**`POST /users/:id/activation-invitation`** (no body). Super Admins only. `409` if the account is disabled or already has a password, or an invitation is already pending; `404` if unknown. The recipient only chooses a password: role, websites, status and name are not changed. Returns `201 { invitation, emailSent }`.
+
+### 4.9 Invitations
+
+New administrators are added by invitation: the invitee receives an email with a single-use link (24 hours), sets their name and password, and only then does the account exist.
+
+| Method | Path | Who | Purpose |
+|---|---|---|---|
+| POST | `/invitations` | any active admin | Invite someone. Body: `email`, `displayName` (optional), `isSuperAdmin`, `applications`. |
+| GET | `/invitations?status=pending\|all` | any active admin | Your invitations (Super Admins: everyone's) |
+| POST | `/invitations/:id/resend` | the sender, or a Super Admin | New link, previous link stops working |
+| DELETE | `/invitations/:id` | the sender, or a Super Admin | Revoke |
+| POST | `/invitations/validate` | **public** (the token is the credential) | `{ token }` → what the link is for |
+| POST | `/invitations/accept` | **public** | `{ token, displayName, password }` → creates the account (or sets the password, for an activation) |
+
+**Rules, enforced by the API:** only a Super Admin can invite a Super Admin; anyone else can grant only websites they hold themselves; holding all websites never makes someone a Super Admin; an invitation stops working if its sender is disabled or loses the access it grants. Passwords: 10–72 bytes. The token is 256 random bits, stored only as a SHA-256 hash, and sent in the URL fragment (`/accept-invitation#token=…`). `409` for an address that already has an account or a pending invitation; `410` for an expired, revoked or used link. The email is sent before the response; if delivery fails the invitation is kept and the response says `emailSent: false` (use resend). Production answers `503` when SMTP is not configured. Every step is audited (`admin_invitation.created|resent|revoked|accepted`).
 
 ```json
 { "id": "…", "email": "new@example.com", "displayName": "New Person", "isSuperAdmin": false,

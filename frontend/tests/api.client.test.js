@@ -43,7 +43,7 @@ describe('requests', () => {
     let post;
     let get;
     server.use(
-      http.post(`${A}/users`, async ({ request }) => {
+      http.post(`${A}/invitations`, async ({ request }) => {
         post = { type: request.headers.get('content-type'), body: await request.json() };
         return envelope({});
       }),
@@ -52,7 +52,7 @@ describe('requests', () => {
         return envelope({});
       }),
     );
-    await api.users.create({ email: 'x@y.co' });
+    await api.invitations.create({ email: 'x@y.co' });
     await api.me();
     expect(post).toEqual({ type: 'application/json', body: { email: 'x@y.co' } });
     expect(get).toEqual({ type: null, accept: 'application/json' });
@@ -109,12 +109,12 @@ describe('requests', () => {
 
 describe('errors', () => {
   test('HTTP errors become ApiError with status, safe message and validation details', async () => {
-    server.use(http.post(`${A}/users`, () =>
+    server.use(http.post(`${A}/invitations`, () =>
       HttpResponse.json({
         status: 'error', message: 'Validation failed',
         details: [{ field: 'email', code: 'invalid_email', message: 'Must be a valid email address' }, { field: null, code: 'invalid_body', message: 'General problem' }, { field: 'email', code: 'x', message: 'second email message' }],
       }, { status: 400 })));
-    const error = await api.users.create({}).catch((e) => e);
+    const error = await api.invitations.create({}).catch((e) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 400, message: 'Validation failed', kind: 'http' });
     expect(error.fieldErrors).toEqual({ email: 'Must be a valid email address' });

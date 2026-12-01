@@ -137,7 +137,7 @@ It appears in the dashboard (Overview, All submissions, Epi Well → Waitlist). 
 - **Production:** Cloudflare Access signs people in; the backend verifies each request's signed token and then asks its own database which websites that person may manage (`platform_admin.admin_users` + `admin_app_access`). Setup steps are in section 7.
 - **Development:** `AUTH_MODE=dev` verifies locally signed tokens through the *same* verifier code. It is refused in production.
 - **Super Admin:** every website, plus Team management and the Audit log. **Website admin:** only their assigned website(s) — enforced per request by the backend, including lists, search and statistics (forbidden websites' tables are never even named in the SQL).
-- Admins are created from the dashboard's *Team management* page (or `POST /api/v1/admin/users`). The very first Super Admin comes from the command line (`npm run admin:create`), because the API needs an admin to exist.
+- Admins are added from the dashboard's *Team management* page, which sends an invitation email (`POST /api/v1/admin/invitations`); `POST /api/v1/admin/users` no longer creates accounts. Email needs `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` (check them with `npm run smtp:check`). The very first Super Admin comes from the command line (`npm run admin:create`), because the API needs an admin to exist.
 
 ## 6. Testing
 

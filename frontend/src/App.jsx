@@ -8,6 +8,7 @@ import TeamManagement from './pages/TeamManagement.jsx';
 import AuditLogs from './pages/AuditLogs.jsx';
 import Settings from './pages/Settings.jsx';
 import Login from './pages/Login.jsx';
+import AcceptInvitation from './pages/AcceptInvitation.jsx';
 import { NotFound } from './pages/StatusPages.jsx';
 
 /**
@@ -19,6 +20,7 @@ export default function App() {
     <SessionProvider>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/accept-invitation" element={<AcceptInvitation />} />
         <Route
           element={
             <RequireSession>

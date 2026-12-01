@@ -76,12 +76,13 @@ function buildUrl(path, query) {
  * @returns {Promise<any>} the `data` of the backend's success envelope
  *   ({ status: 'success', message, data }), or null when it has none.
  */
-export async function request(path, { method = 'GET', query, body, signal } = {}) {
+export async function request(path, { method = 'GET', query, body, signal, auth = true } = {}) {
   const headers = { accept: 'application/json', ...settings.headers };
   if (body !== undefined) headers['content-type'] = 'application/json';
 
-  // Attach JWT token for protected requests (not /login)
-  if (path !== '/login') {
+  // Attach JWT token for protected requests (not /login, nor calls made with auth: false,
+  // such as the public invitation endpoints, where the invitation token is the credential).
+  if (auth && path !== '/login') {
     const token = getToken();
     if (token) {
       headers['authorization'] = `Bearer ${token}`;

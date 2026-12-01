@@ -184,18 +184,31 @@ export function loadEnv(source) {
   const adminOrigins = parseOrigins(source.ADMIN_ALLOWED_ORIGINS);
 
 
-  // --- Email configuration -----------------------------------------------
-  const resendApiKey = source.RESEND_API_KEY || null;
-  const adminDashboardUrl = source.ADMIN_DASHBOARD_URL || null;
-  const invitationExpiryHours = Number(source.INVITATION_EXPIRY_HOURS) || 24;
-
-  if (invitationExpiryHours < 1 || invitationExpiryHours > 365) {
-    throw new Error("INVITATION_EXPIRY_HOURS must be between 1 and 365");
+  // --- Email (administrator invitations) -------------------------------------
+  // SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM: all or none. Never required
+  // at startup: without them the app runs and invitations answer 503 instead.
+  const smtpKeys = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM'];
+  const smtpPresent = smtpKeys.filter((k) => source[k]);
+  let smtp = null;
+  if (smtpPresent.length > 0) {
+    const missing = smtpKeys.filter((k) => !source[k]);
+    if (missing.length > 0) throw new Error(`SMTP is partly configured; also set: ${missing.join(', ')}`);
+    const port = Number(source.SMTP_PORT);
+    if (port !== 465 && port !== 587) {
+      throw new Error('SMTP_PORT must be 465 (implicit TLS) or 587 (STARTTLS); plaintext SMTP is not allowed');
+    }
+    if (/[\s/]/.test(source.SMTP_HOST)) throw new Error('SMTP_HOST must be a bare host name');
+    if (/[\r\n]/.test(source.SMTP_FROM) || !/[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+/.test(source.SMTP_FROM)) {
+      throw new Error('SMTP_FROM must be an email address, optionally as "Name <address>"');
+    }
+    smtp = Object.freeze({ host: source.SMTP_HOST, port, user: source.SMTP_USER, pass: source.SMTP_PASS, from: source.SMTP_FROM });
   }
+  // Origin of the dashboard, used to build the link in invitation emails.
+  const adminDashboardUrl = source.ADMIN_DASHBOARD_URL
+    ? normalizeOrigin(source.ADMIN_DASHBOARD_URL, { allowLocalHttp: !isProduction })
+    : null;
+  const invitationExpiryHours = 24;
 
-  if (isProduction && !adminDashboardUrl) {
-    throw new Error("ADMIN_DASHBOARD_URL is required in production");
-  }
   return Object.freeze({
     nodeEnv,
     isProduction,
@@ -218,7 +231,7 @@ export function loadEnv(source) {
     rateLimitStore,
     // Outside production a missing secret gets a random per-process value.
     rateLimitSecret,
-    resendApiKey,
+    smtp,
     adminDashboardUrl,
     invitationExpiryHours,
   });

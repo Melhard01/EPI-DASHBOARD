@@ -31,6 +31,7 @@ import { PostgresRateLimitStore, MemoryRateLimitStore } from './shared/security/
 import { cors, createCorsPolicy } from './shared/security/cors.js';
 import { createSubmissionsRouter } from './platform/submissions.routes.js';
 import { createAdminRouter } from './platform/admin/router.js';
+import { createMailer } from './shared/email/mailer.js';
 
 const API_PREFIX = '/api';
 const API_VERSION = 'v1';
@@ -74,6 +75,8 @@ function createDefaultRateLimitStore() {
  * @param {Function|null} [options.accessVerifier] Access JWT verifier (null = admin API off)
  * @param {object} [options.corsPolicy] from createCorsPolicy()
  * @param {object[]} [options.applications] application registry override (tests)
+ * @param {{enabled: boolean, send: Function}} [options.mailer] invitation mailer override (tests)
+ * @param {string|null} [options.dashboardUrl] dashboard origin used in invitation links (tests)
  */
 export function createApp(options = {}) {
   const settings = {
@@ -158,6 +161,10 @@ export function createApp(options = {}) {
       applications: registry,
       jwtSecret: settings.jwtSecret,
       jwtExpiryHours: settings.jwtExpiryHours,
+      mailer: options.mailer ?? createMailer(env.smtp),
+      dashboardUrl: options.dashboardUrl !== undefined ? options.dashboardUrl : env.adminDashboardUrl,
+      invitationExpiryHours: options.invitationExpiryHours ?? env.invitationExpiryHours,
+      isProduction: env.isProduction,
     })
   );
 

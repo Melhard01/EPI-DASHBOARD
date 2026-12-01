@@ -9,14 +9,14 @@ import { Modal } from '../components/ui/Overlay.jsx';
 import { Checkbox, SelectInput, TextInput } from '../components/ui/Field.jsx';
 import { EmptyState, ErrorState, InlineError, Skeleton } from '../components/ui/States.jsx';
 import { Badge, NeutralBadge } from '../components/ui/Badge.jsx';
-import { timeAgo } from '../lib/format.js';
+import { formatDateTime, timeAgo } from '../lib/format.js';
 
 /**
  * Create / edit form. It sends what the user entered and shows what the SERVER
  * says is wrong (field errors and rule violations such as "cannot disable
  * yourself"); it does not re-implement the backend's rules.
  */
-function UserFormModal({ user, applications, onClose }) {
+function UserFormModal({ user, applications, onClose, onInvited }) {
   const queryClient = useQueryClient();
   const isNew = !user;
   const [form, setForm] = useState({
@@ -32,7 +32,8 @@ function UserFormModal({ user, applications, onClose }) {
     mutationFn: () => {
       const displayName = form.displayName.trim();
       if (isNew) {
-        return api.users.create({
+        // New administrators are invited: they receive an email and set their own password.
+        return api.invitations.create({
           email: form.email.trim(),
           ...(displayName ? { displayName } : {}),
           isSuperAdmin: form.isSuperAdmin,
@@ -46,8 +47,10 @@ function UserFormModal({ user, applications, onClose }) {
         applications: form.applications,
       });
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['users'] });
+      queryClient.invalidateQueries({ queryKey: ['invitations'] });
+      if (isNew) onInvited?.(result);
       onClose();
     },
   });
@@ -123,6 +126,102 @@ function UserFormModal({ user, applications, onClose }) {
   );
 }
 
+function Notice({ notice, onDismiss }) {
+  if (!notice) return null;
+  const tone = notice.tone === 'warning'
+    ? 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200'
+    : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300';
+  return (
+    <div role="status" className={`flex items-start justify-between gap-3 rounded-lg px-4 py-3 text-sm ${tone}`}>
+      <p>{notice.text}</p>
+      <button type="button" onClick={onDismiss} className="shrink-0 font-medium underline" aria-label="Dismiss message">Dismiss</button>
+    </div>
+  );
+}
+
+function PendingInvitations({ applicationName, onNotice }) {
+  const queryClient = useQueryClient();
+  const invitations = useQuery({ queryKey: ['invitations'], queryFn: ({ signal }) => api.invitations.list('all', signal), retry: false });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['invitations'] });
+
+  const resend = useMutation({
+    mutationFn: (id) => api.invitations.resend(id),
+    onSuccess: (result) => onNotice(result.emailSent
+      ? { tone: 'success', text: `Invitation resent to ${result.invitation.email}. The previous link no longer works.` }
+      : { tone: 'warning', text: `The invitation for ${result.invitation.email} was renewed, but the email could not be sent. Try Resend again.` }),
+    onSettled: refresh,
+  });
+  const revoke = useMutation({
+    mutationFn: (id) => api.invitations.revoke(id),
+    onSuccess: (result) => onNotice({ tone: 'success', text: `Invitation for ${result.invitation.email} revoked.` }),
+    onSettled: refresh,
+  });
+
+  // Accepted invitations are already administrators above; only open ones are listed here.
+  const open = (invitations.data?.items ?? []).filter((i) => i.status === 'pending' || i.status === 'expired');
+  if (invitations.isPending || (invitations.data && open.length === 0)) return null;
+
+  const busy = resend.isPending || revoke.isPending;
+  return (
+    <Card title="Pending invitations" padded={false}>
+      {invitations.isError && <ErrorState title="Cannot load invitations" error={invitations.error} onRetry={() => invitations.refetch()} />}
+      <InlineError>{resend.error?.message || revoke.error?.message}</InlineError>
+      {open.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[22rem] text-left text-xs sm:text-sm">
+            <thead className="border-b border-line text-xs uppercase tracking-wide text-muted">
+              <tr>
+                <th scope="col" className="px-4 py-3 font-medium sm:px-5">Invited</th>
+                <th scope="col" className="px-3 py-3 font-medium">Access</th>
+                <th scope="col" className="hidden px-3 py-3 font-medium md:table-cell">Expires</th>
+                <th scope="col" className="px-3 py-3 font-medium">Status</th>
+                <th scope="col" className="px-4 py-3 text-right font-medium sm:px-5"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {open.map((invitation) => (
+                <tr key={invitation.id}>
+                  <td className="px-4 py-3 sm:px-5">
+                    <p className="font-medium">{invitation.email}</p>
+                    {invitation.invitedBy?.email && <p className="text-xs text-muted">by {invitation.invitedBy.email}</p>}
+                  </td>
+                  <td className="px-3 py-3">
+                    {invitation.purpose === 'activate'
+                      ? <NeutralBadge>Password setup</NeutralBadge>
+                      : invitation.isSuperAdmin
+                      ? <Badge className="bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-300">Super Admin</Badge>
+                      : <span className="flex flex-wrap gap-1">{invitation.applications.map((slug) => <NeutralBadge key={slug}>{applicationName(slug)}</NeutralBadge>)}</span>}
+                  </td>
+                  <td className="hidden px-3 py-3 text-muted md:table-cell">{formatDateTime(invitation.expiresAt)}</td>
+                  <td className="px-3 py-3">
+                    <Badge className={invitation.status === 'expired' ? 'bg-zinc-200 text-zinc-600 dark:bg-zinc-500/20 dark:text-zinc-400' : 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200'}>
+                      {invitation.status === 'expired' ? 'Expired' : 'Pending'}
+                    </Badge>
+                  </td>
+                  <td className="px-4 py-3 sm:px-5">
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" disabled={busy} onClick={() => resend.mutate(invitation.id)} aria-label={`Resend invitation to ${invitation.email}`}>Resend</Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={busy}
+                        onClick={() => confirm(`Revoke the invitation for "${invitation.email}"? The link will stop working.`) && revoke.mutate(invitation.id)}
+                        aria-label={`Revoke invitation for ${invitation.email}`}
+                      >
+                        Revoke
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function AccessBadges({ user, applicationName }) {
   if (user.isSuperAdmin) return <Badge className="bg-indigo-100 text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-300">Super Admin</Badge>;
   if (user.applications.length === 0) return <span className="text-xs text-muted">No websites</span>;
@@ -137,11 +236,20 @@ export default function TeamManagement() {
   const { admin: me, applications } = useSession();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(null); // null | 'new' | a user
+  const [notice, setNotice] = useState(null);
   const users = useQuery({ queryKey: ['users'], queryFn: ({ signal }) => api.users.list(signal), retry: false });
 
   const toggleStatus = useMutation({
     mutationFn: ({ id, status }) => api.users.update(id, { status }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['users'] }),
+  });
+
+  const sendActivation = useMutation({
+    mutationFn: (id) => api.users.sendActivation(id),
+    onSuccess: ({ invitation, emailSent }) => setNotice(emailSent
+      ? { tone: 'success', text: `Activation email sent to ${invitation.email}. It expires in 24 hours.` }
+      : { tone: 'warning', text: `The activation for ${invitation.email} was created, but the email could not be sent. Use Resend under Pending invitations.` }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['invitations'] }),
   });
 
   const deleteAdmin = useMutation({
@@ -169,7 +277,8 @@ export default function TeamManagement() {
         </Button>
       </div>
 
-      <InlineError>{toggleStatus.error?.message || deleteAdmin.error?.message}</InlineError>
+      <Notice notice={notice} onDismiss={() => setNotice(null)} />
+      <InlineError>{toggleStatus.error?.message || deleteAdmin.error?.message || sendActivation.error?.message}</InlineError>
 
       <Card padded={false}>
         {users.isPending && <div className="space-y-3 p-5" role="status" aria-label="Loading administrators">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-12" />)}</div>}
@@ -203,10 +312,24 @@ export default function TeamManagement() {
                         <Badge className={disabled ? 'bg-zinc-200 text-zinc-600 dark:bg-zinc-500/20 dark:text-zinc-400' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'}>
                           {disabled ? 'Disabled' : 'Active'}
                         </Badge>
+                        {user.hasPassword === false && (
+                          <Badge className="ml-1 bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">No password</Badge>
+                        )}
                       </td>
                       <td className="px-4 py-3 sm:px-5">
                         <div className="flex justify-end gap-2">
                           <Button size="sm" onClick={() => setEditing(user)} aria-label={`Edit ${user.email}`}>Edit</Button>
+                          {user.hasPassword === false && !disabled && (
+                            <Button
+                              size="sm"
+                              disabled={sendActivation.isPending}
+                              onClick={() => sendActivation.mutate(user.id)}
+                              aria-label={`Send activation email to ${user.email}`}
+                              title="Email a one-time link to choose a password"
+                            >
+                              Send activation
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             disabled={isMe || toggleStatus.isPending}
@@ -237,7 +360,18 @@ export default function TeamManagement() {
         )}
       </Card>
 
-      {editing && <UserFormModal user={editing === 'new' ? null : editing} applications={applications} onClose={() => setEditing(null)} />}
+      <PendingInvitations applicationName={applicationName} onNotice={setNotice} />
+
+      {editing && (
+        <UserFormModal
+          user={editing === 'new' ? null : editing}
+          applications={applications}
+          onClose={() => setEditing(null)}
+          onInvited={({ invitation, emailSent }) => setNotice(emailSent
+            ? { tone: 'success', text: `Invitation sent to ${invitation.email}. It expires in 24 hours.` }
+            : { tone: 'warning', text: `The invitation for ${invitation.email} was created, but the email could not be sent. Use Resend to try again.` })}
+        />
+      )}
     </div>
   );
 }

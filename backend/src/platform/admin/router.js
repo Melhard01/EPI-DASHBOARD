@@ -3,6 +3,8 @@
  *
  * Public endpoints (no authentication required):
  *   POST   /login                 { email, password }     - Get JWT token
+ *   POST   /invitations/validate  { token }               - Is this invitation usable? (rate limited)
+ *   POST   /invitations/accept    { token, displayName, password } - Create the account (rate limited)
  *
  * Protected endpoints (require JWT token in Authorization header):
  *   1. an allowed dashboard Origin (any Origin must be allowed; changes must send one)
@@ -16,9 +18,14 @@
  *   DELETE /submissions/:application/:formType/:id
  *   GET    /stats
  *   GET    /users                 (Super Admin)
- *   POST   /users                 (Super Admin)
+ *   POST   /users                 410 Gone: administrators are added by invitation
+ *   POST   /users/:id/activation-invitation  (Super Admin) password-setup link for an admin who has none
  *   PATCH  /users/:id             (Super Admin)
  *   GET    /audit                 (Super Admin)
+ *   GET    /invitations           (own invitations; Super Admin: all)
+ *   POST   /invitations           (grants limited to what the inviter holds; only Super Admins invite Super Admins)
+ *   POST   /invitations/:id/resend
+ *   DELETE /invitations/:id       (revoke)
  */
 import { Router } from 'express';
 import { AppError } from '../../shared/utils/AppError.js';
@@ -37,24 +44,44 @@ import {
   statsFor,
   SORT_COLUMNS,
 } from './submissions.repository.js';
-import { listUsers, createUser, updateUser, deleteUser } from './users.repository.js';
+import { listUsers, updateUser, deleteUser } from './users.repository.js';
 import { listAudit } from './audit.repository.js';
 import { loginAdmin } from './login.repository.js';
-
-const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+import { createInvitationHandlers } from './invitations.controller.js';
+import { rateLimit } from '../../shared/security/rateLimit.js';
 
 const paginated = (items, total, page, pageSize) => ({
   items,
   pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
 });
 
-export function createAdminRouter({ applications, jwtSecret, jwtExpiryHours }) {
+export function createAdminRouter({ applications, jwtSecret, jwtExpiryHours, mailer, dashboardUrl, invitationExpiryHours = 24, isProduction = false }) {
   const bySlug = new Map(applications.map((a) => [a.slug, a]));
   const slugs = applications.map((a) => a.slug);
   const allFormTypes = [...new Set(applications.flatMap((a) => a.formTypes))];
   const router = Router();
 
   router.use(requireAdminOrigin);
+
+  const invitations = createInvitationHandlers({
+    slugs,
+    bySlug,
+    mailer,
+    dashboardUrl,
+    expiryHours: invitationExpiryHours,
+    isProduction,
+  });
+  // The 256-bit token is the real protection on the public invitation endpoints (guessing is
+  // infeasible); this limit only caps abuse. It is deliberately roomy: while CLIENT_IP_SOURCE=socket
+  // on Vercel, every visitor shares ONE bucket, so a tight limit would let anyone lock everybody out.
+  // Tighten it once real client IPs are available.
+  const invitationRateLimit = rateLimit({
+    scope: 'admin:invitation',
+    rules: [
+      { limit: 60, windowSeconds: 10 * 60 },
+      { limit: 300, windowSeconds: 24 * 60 * 60 },
+    ],
+  });
 
   // ================================================================ login (public)
   router
@@ -69,6 +96,10 @@ export function createAdminRouter({ applications, jwtSecret, jwtExpiryHours }) {
       });
     })
     .all(methodNotAllowed(['POST']));
+
+  // ================================================ invitation acceptance (public)
+  router.route('/invitations/validate').post(invitationRateLimit, invitations.validate).all(methodNotAllowed(['POST']));
+  router.route('/invitations/accept').post(invitationRateLimit, invitations.accept).all(methodNotAllowed(['POST']));
 
   // Apply authentication middleware to all routes below this point
   router.use(authenticateAdmin({ applicationSlugs: slugs, jwtSecret }));
@@ -250,16 +281,11 @@ export function createAdminRouter({ applications, jwtSecret, jwtExpiryHours }) {
     .all(methodNotAllowed(['GET', 'HEAD']));
 
   // ------------------------------------------------- users (Super Admin)
-  function validateUserFields(body, { creating }) {
+  /** Validates the fields PATCH /users/:id may change. (New administrators are never created here:
+   *  they come in through invitations, so there is no email or create path.) */
+  function validateUserFields(body) {
     const errors = [];
     const out = {};
-    if (creating || body.email !== undefined) {
-      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-      if (!EMAIL_PATTERN.test(email) || email.length > 254) {
-        errors.push({ field: 'email', code: 'invalid_email', message: 'Must be a valid email address' });
-      }
-      out.email = email;
-    }
     if (body.displayName !== undefined) {
       if (body.displayName !== null && (typeof body.displayName !== 'string' || body.displayName.trim() === ''
         || body.displayName.trim().length > 120 || /[\u0000-\u001F\u007F]/.test(body.displayName))) {
@@ -267,8 +293,8 @@ export function createAdminRouter({ applications, jwtSecret, jwtExpiryHours }) {
       }
       out.displayName = body.displayName === null ? null : String(body.displayName).trim();
     }
-    if (body.isSuperAdmin !== undefined || creating) {
-      const value = body.isSuperAdmin ?? false;
+    if (body.isSuperAdmin !== undefined) {
+      const value = body.isSuperAdmin;
       if (typeof value !== 'boolean') errors.push({ field: 'isSuperAdmin', code: 'invalid_type', message: 'Must be true or false' });
       out.isSuperAdmin = value;
     }
@@ -278,8 +304,8 @@ export function createAdminRouter({ applications, jwtSecret, jwtExpiryHours }) {
       }
       out.status = body.status;
     }
-    if (body.applications !== undefined || creating) {
-      const value = body.applications ?? [];
+    if (body.applications !== undefined) {
+      const value = body.applications;
       if (!Array.isArray(value) || value.some((s) => !slugs.includes(s)) || new Set(value).size !== value.length) {
         errors.push({ field: 'applications', code: 'invalid_value', message: `Must be a list of: ${slugs.join(', ')}` });
       }
@@ -296,16 +322,10 @@ export function createAdminRouter({ applications, jwtSecret, jwtExpiryHours }) {
       const users = await listUsers();
       return sendSuccess(res, { message: 'Admin users retrieved', data: { data: { items: users } } });
     })
-    .post(requireSuperAdmin, async (req, res) => {
-      const body = requireBodyKeys(req.body, ['email', 'displayName', 'isSuperAdmin', 'applications'], { requireOne: false });
-      const fields = validateUserFields(body, { creating: true });
-      if (!fields.isSuperAdmin && fields.applications.length === 0) {
-        throw new AppError('Validation failed', 400, [
-          { field: 'applications', code: 'required', message: 'Grant at least one application or Super Admin' },
-        ]);
-      }
-      const user = await createUser(fields, req.admin.id);
-      return sendSuccess(res, { statusCode: 201, message: 'Admin user created', data: { data: user } });
+    // Accounts are created ONLY by accepting an invitation (secure token, set by the invitee).
+    // This route used to create a passwordless account directly; it no longer creates anything.
+    .post(requireSuperAdmin, () => {
+      throw new AppError('Administrators are added by invitation. Use POST /api/v1/admin/invitations.', 410);
     })
     .all(methodNotAllowed(['GET', 'HEAD', 'POST']));
 
@@ -314,7 +334,7 @@ export function createAdminRouter({ applications, jwtSecret, jwtExpiryHours }) {
     .patch(requireSuperAdmin, async (req, res) => {
       if (!isUuid(req.params.id)) throw new AppError('Invalid user ID', 400);
       const body = requireBodyKeys(req.body, ['displayName', 'isSuperAdmin', 'status', 'applications']);
-      const fields = validateUserFields(body, { creating: false });
+      const fields = validateUserFields(body);
       const user = await updateUser(req.params.id.toLowerCase(), fields, req.admin.id);
       if (!user) throw new AppError('Admin user not found', 404);
       return sendSuccess(res, { message: 'Admin user updated', data: { data: user } });
@@ -326,6 +346,23 @@ export function createAdminRouter({ applications, jwtSecret, jwtExpiryHours }) {
       return sendSuccess(res, { statusCode: 204, message: 'Admin user deleted', data: null });
     })
     .all(methodNotAllowed(['PATCH', 'DELETE']));
+
+  // Existing administrator without a password: send a one-time link to choose one. Super Admins only.
+  router
+    .route('/users/:id/activation-invitation')
+    .post(requireSuperAdmin, invitations.activate)
+    .all(methodNotAllowed(['POST']));
+
+  // ------------------------------------------------------- invitations
+  // Open to every active admin: what each may GRANT is enforced in the repository
+  // (Super Admin invitations need a Super Admin; website grants must be held by the inviter).
+  router
+    .route('/invitations')
+    .get(invitations.list)
+    .post(invitations.create)
+    .all(methodNotAllowed(['GET', 'HEAD', 'POST']));
+  router.route('/invitations/:id/resend').post(invitations.resend).all(methodNotAllowed(['POST']));
+  router.route('/invitations/:id').delete(invitations.revoke).all(methodNotAllowed(['DELETE']));
 
   // ------------------------------------------------- audit (Super Admin)
   router

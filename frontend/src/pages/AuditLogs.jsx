@@ -20,6 +20,11 @@ function describe(item) {
   if (item.action === 'admin_user.created') {
     return item.details.isSuperAdmin ? 'Super Admin' : `Websites: ${(item.details.applications ?? []).join(', ') || 'none'}`;
   }
+  if (item.action.startsWith('admin_invitation.')) {
+    if (item.details.purpose === 'activate') return [item.details.email, 'password setup'].filter(Boolean).join(' · ');
+    const access = item.details.isSuperAdmin ? 'Super Admin' : (item.details.applications ?? []).join(', ');
+    return [item.details.email, access && `access: ${access}`].filter(Boolean).join(' · ');
+  }
   if (item.action === 'admin_user.updated') {
     const parts = [];
     if (item.details.status) parts.push(`status: ${item.details.status}`);

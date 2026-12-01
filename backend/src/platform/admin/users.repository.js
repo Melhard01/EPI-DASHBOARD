@@ -9,6 +9,7 @@ import { insertAudit } from './audit.repository.js';
 
 const SELECT_USERS = `
   SELECT u.id, u.email, u.display_name, u.is_super_admin, u.status, u.created_at, u.updated_at, u.last_seen_at,
+         (u.password_hash IS NOT NULL) AS has_password,
          COALESCE(array_agg(a.application ORDER BY a.application)
                   FILTER (WHERE a.application IS NOT NULL), '{}') AS applications
   FROM platform_admin.admin_users u
@@ -23,6 +24,7 @@ export function toUserDto(r) {
     displayName: r.display_name,
     isSuperAdmin: r.is_super_admin,
     status: r.status,
+    hasPassword: r.has_password,
     applications: r.applications,
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
@@ -38,35 +40,6 @@ async function fetchUser(client, id) {
 export async function listUsers() {
   const { rows } = await database.query(`${SELECT_USERS} GROUP BY u.id ORDER BY u.email`);
   return rows.map(toUserDto);
-}
-
-export async function createUser({ email, displayName, isSuperAdmin, applications }, actorId) {
-  try {
-    return await database.withTransaction(async (client) => {
-      const { rows } = await client.query(
-        `INSERT INTO platform_admin.admin_users (email, display_name, is_super_admin, created_by)
-         VALUES ($1, $2, $3, $4) RETURNING id`,
-        [email, displayName ?? null, isSuperAdmin, actorId],
-      );
-      const id = rows[0].id;
-      for (const application of applications) {
-        await client.query(
-          `INSERT INTO platform_admin.admin_app_access (user_id, application, granted_by) VALUES ($1, $2, $3)`,
-          [id, application, actorId],
-        );
-      }
-      await insertAudit(client, {
-        actorId,
-        action: 'admin_user.created',
-        targetUserId: id,
-        details: { isSuperAdmin, applications },
-      });
-      return fetchUser(client, id);
-    });
-  } catch (err) {
-    if (err.code === '23505') throw new AppError('An admin with this email already exists', 409);
-    throw err;
-  }
 }
 
 /**

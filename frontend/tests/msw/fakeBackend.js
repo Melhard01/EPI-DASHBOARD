@@ -24,6 +24,17 @@ export const ADMINS = {
   multiAdmin: { id: 'u-multi', email: 'multi@admin.test', displayName: null, isSuperAdmin: false, applications: ['epineon', 'epiwell'] },
 };
 
+/** Invitation tokens the fake backend recognises (43 characters, like the real ones). */
+export const INVITE_TOKENS = {
+  valid: 'V'.repeat(43),
+  expired: 'E'.repeat(43),
+  used: 'U'.repeat(43),
+  /** Existing admin without a password who already has a name. */
+  activation: 'A'.repeat(43),
+  /** Existing admin without a password and without a name. */
+  activationNameless: 'N'.repeat(43),
+};
+
 const iso = (daysAgo) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
 
 export function seedSubmissions() {
@@ -55,9 +66,12 @@ export function createFakeBackend({ admin = 'superAdmin', submissions = seedSubm
     submissions,
     requests: [],
     users: users ?? Object.values(ADMINS).map((a) => ({
-      id: a.id, email: a.email, displayName: a.displayName, isSuperAdmin: a.isSuperAdmin, status: 'active',
+      id: a.id, email: a.email, displayName: a.displayName, isSuperAdmin: a.isSuperAdmin, status: 'active', hasPassword: true,
       applications: a.isSuperAdmin ? [] : a.applications, createdAt: iso(30), updatedAt: iso(30), lastSeenAt: iso(0.01),
     })),
+    invitations: [],
+    emailDelivers: true,
+    accepted: [],
     audit: audit ?? [
       { id: 3, at: iso(0.1), actorId: 'u-super', actorEmail: 'super@admin.test', action: 'submission.status_changed', application: 'epineon', formType: 'demo', submissionId: '22222222-2222-4222-8222-222222222222', targetUserId: null, details: { from: 'new', to: 'replied' } },
       { id: 2, at: iso(1), actorId: 'u-super', actorEmail: 'super@admin.test', action: 'admin_user.created', application: null, formType: null, submissionId: null, targetUserId: 'u-epineon', details: { isSuperAdmin: false, applications: ['epineon'] } },
@@ -68,7 +82,7 @@ export function createFakeBackend({ admin = 'superAdmin', submissions = seedSubm
 
   const record = (request, body) => {
     const url = new URL(request.url);
-    state.requests.push({ method: request.method, path: url.pathname.replace('/api/v1/admin', ''), query: Object.fromEntries(url.searchParams), body });
+    state.requests.push({ method: request.method, path: url.pathname.replace('/api/v1/admin', ''), query: Object.fromEntries(url.searchParams), body, authorization: request.headers.get('authorization') });
   };
 
   const authenticate = () => {
@@ -185,13 +199,22 @@ export function createFakeBackend({ admin = 'superAdmin', submissions = seedSubm
 
     http.get(`${A}/users`, superOnly(() => ok('Admin users retrieved', { items: state.users }))),
 
-    http.post(`${A}/users`, superOnly(({ body }) => {
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email ?? '')) return fail(400, 'Validation failed', [{ field: 'email', code: 'invalid_email', message: 'Must be a valid email address' }]);
-      if (!body.isSuperAdmin && (body.applications ?? []).length === 0) return fail(400, 'Validation failed', [{ field: 'applications', code: 'required', message: 'Grant at least one application or Super Admin' }]);
-      if (state.users.some((u) => u.email === body.email.toLowerCase())) return fail(409, 'An admin with this email already exists');
-      const user = { id: `u-${state.users.length + 1}`, email: body.email.toLowerCase(), displayName: body.displayName ?? null, isSuperAdmin: body.isSuperAdmin === true, status: 'active', applications: body.applications ?? [], createdAt: iso(0), updatedAt: iso(0), lastSeenAt: null };
-      state.users.push(user);
-      return json({ status: 'success', message: 'Admin user created', data: user }, { status: 201 });
+    // Creating administrators is invitation-only: the real POST /users answers 410 and creates nothing.
+    http.post(`${A}/users`, superOnly(() => fail(410, 'Administrators are added by invitation. Use POST /api/v1/admin/invitations.'))),
+
+    http.post(`${A}/users/:id/activation-invitation`, superOnly(({ params }) => {
+      const user = state.users.find((u) => u.id === params.id);
+      if (!user) return fail(404, 'Admin user not found');
+      if (user.status !== 'active') return fail(409, 'This account is disabled. Enable it before sending an activation email.');
+      if (user.hasPassword !== false) return fail(409, 'This administrator already has a password');
+      if (state.invitations.some((i) => i.email === user.email && i.status === 'pending')) return fail(409, 'An invitation for this email is already pending. Resend or revoke it instead.');
+      const invitation = {
+        id: `i-${state.invitations.length + 1}`, email: user.email, purpose: 'activate', displayName: null, isSuperAdmin: false, applications: [],
+        status: 'pending', expiresAt: new Date(Date.now() + 86_400_000).toISOString(), invitedBy: { id: state.admin.id, email: state.admin.email },
+        sendCount: 1, lastSentAt: iso(0), createdAt: iso(0), acceptedAt: null,
+      };
+      state.invitations.unshift(invitation);
+      return json({ status: 'success', message: 'Activation email sent', data: { invitation, emailSent: state.emailDelivers } }, { status: 201 });
     })),
 
     http.patch(`${A}/users/:id`, superOnly(({ params, body }) => {
@@ -201,6 +224,74 @@ export function createFakeBackend({ admin = 'superAdmin', submissions = seedSubm
       Object.assign(user, Object.fromEntries(Object.entries(body).filter(([k]) => ['displayName', 'isSuperAdmin', 'status', 'applications'].includes(k))));
       return ok('Admin user updated', user);
     })),
+
+    // ---- invitations (any admin; what they may grant is limited, like the real API)
+    http.get(`${A}/invitations`, guarded(({ url }) => {
+      const mine = state.admin.isSuperAdmin ? state.invitations : state.invitations.filter((i) => i.invitedBy?.id === state.admin.id);
+      const items = url.searchParams.get('status') === 'all' ? mine : mine.filter((i) => i.status === 'pending');
+      return ok('Invitations retrieved', { items });
+    })),
+
+    http.post(`${A}/invitations`, guarded(({ body }) => {
+      const email = String(body.email ?? '').trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(400, 'Validation failed', [{ field: 'email', code: 'invalid_email', message: 'Must be a valid email address' }]);
+      const isSuperAdmin = body.isSuperAdmin === true;
+      const applications = isSuperAdmin ? [] : (body.applications ?? []);
+      if (!isSuperAdmin && applications.length === 0) return fail(400, 'Validation failed', [{ field: 'applications', code: 'required', message: 'Grant at least one website or Super Admin' }]);
+      if (isSuperAdmin && !state.admin.isSuperAdmin) return fail(403, 'Only Super Admins can invite other Super Admins');
+      const notHeld = applications.filter((a) => !permitted().includes(a));
+      if (notHeld.length > 0) return fail(403, `You cannot grant access to ${notHeld.join(', ')}.`);
+      if (state.users.some((u) => u.email === email)) return fail(409, 'An administrator with this email already exists');
+      if (state.invitations.some((i) => i.email === email && i.status === 'pending')) return fail(409, 'An invitation for this email is already pending. Resend or revoke it instead.');
+      const invitation = {
+        id: `i-${state.invitations.length + 1}`, email, displayName: body.displayName ?? null, isSuperAdmin, applications,
+        status: 'pending', expiresAt: new Date(Date.now() + 86_400_000).toISOString(), invitedBy: { id: state.admin.id, email: state.admin.email },
+        sendCount: 1, lastSentAt: iso(0), createdAt: iso(0), acceptedAt: null,
+      };
+      state.invitations.unshift(invitation);
+      return json({ status: 'success', message: 'Invitation sent', data: { invitation, emailSent: state.emailDelivers } }, { status: 201 });
+    })),
+
+    http.post(`${A}/invitations/:id/resend`, guarded(({ params }) => {
+      const invitation = state.invitations.find((i) => i.id === params.id);
+      if (!invitation) return fail(404, 'Invitation not found');
+      if (invitation.status === 'revoked') return fail(409, 'This invitation was revoked. Create a new one instead.');
+      invitation.status = 'pending';
+      invitation.sendCount += 1;
+      return ok('Invitation resent', { invitation, emailSent: state.emailDelivers });
+    })),
+
+    http.delete(`${A}/invitations/:id`, guarded(({ params }) => {
+      const invitation = state.invitations.find((i) => i.id === params.id);
+      if (!invitation) return fail(404, 'Invitation not found');
+      invitation.status = 'revoked';
+      return ok('Invitation revoked', { invitation });
+    })),
+
+    // ---- public: the invitation token is the only credential
+    http.post(`${A}/invitations/validate`, async ({ request }) => {
+      const body = await request.clone().json().catch(() => ({}));
+      record(request, body);
+      if (body.token === INVITE_TOKENS.valid) {
+        return ok('Invitation is valid', { purpose: 'invite', email: 'new.admin@example.com', displayName: null, isSuperAdmin: false, applications: [{ slug: 'qaegis', name: 'QAegis' }, { slug: 'epiwell', name: 'Epi Well' }], expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+      }
+      if (body.token === INVITE_TOKENS.activation || body.token === INVITE_TOKENS.activationNameless) {
+        return ok('Invitation is valid', { purpose: 'activate', email: 'legacy@example.com', displayName: body.token === INVITE_TOKENS.activation ? 'Pat Legacy' : null, isSuperAdmin: false, applications: [], expiresAt: new Date(Date.now() + 86_400_000).toISOString() });
+      }
+      if (body.token === INVITE_TOKENS.expired) return fail(410, 'This invitation has expired');
+      if (body.token === INVITE_TOKENS.used) return fail(410, 'This invitation has already been used');
+      return fail(404, 'Invitation not found');
+    }),
+
+    http.post(`${A}/invitations/accept`, async ({ request }) => {
+      const body = await request.clone().json().catch(() => ({}));
+      record(request, body);
+      const activation = body.token === INVITE_TOKENS.activation || body.token === INVITE_TOKENS.activationNameless;
+      if (body.token !== INVITE_TOKENS.valid && !activation) return fail(410, 'This invitation has already been used');
+      if (typeof body.password !== 'string' || body.password.length < 10) return fail(400, 'Validation failed', [{ field: 'password', code: 'too_short', message: 'Password must be at least 10 characters' }]);
+      state.accepted.push(body);
+      return json({ status: 'success', message: activation ? 'Password set. You can now sign in.' : 'Account created. You can now sign in.', data: { email: activation ? 'legacy@example.com' : 'new.admin@example.com', displayName: body.displayName ?? null } }, { status: 201 });
+    }),
 
     http.get(`${A}/audit`, superOnly(({ url }) => {
       const q = Object.fromEntries(url.searchParams);
@@ -216,6 +307,8 @@ export function createFakeBackend({ admin = 'superAdmin', submissions = seedSubm
   return {
     handlers,
     state,
+    /** Makes the fake mail server fail (or work again): invitations are still created. */
+    setEmailDelivery: (delivers) => { state.emailDelivers = delivers; },
     /** Requests received so far, optionally only those under a path prefix. */
     requests: (prefix = '') => state.requests.filter((r) => r.path.startsWith(prefix)),
     lastRequest: (prefix = '') => state.requests.filter((r) => r.path.startsWith(prefix)).at(-1),

@@ -6,6 +6,7 @@ import App from '../../src/App.jsx';
 import { createQueryClient } from '../../src/queryClient.js';
 import { server } from '../msw/server.js';
 import { createFakeBackend } from '../msw/fakeBackend.js';
+import { saveToken } from '../../src/lib/jwt.js';
 
 /** Shows the current URL so tests can assert on navigation and URL-held state. */
 function LocationProbe() {
@@ -20,6 +21,8 @@ function LocationProbe() {
 export function renderApp({ route = '/', backend, admin = 'superAdmin' } = {}) {
   const fake = backend ?? createFakeBackend({ admin });
   server.use(...fake.handlers);
+  // The dashboard only asks the server who you are when a login token is stored.
+  saveToken('test.session.token', 3600);
   const user = userEvent.setup();
   const result = render(
     <QueryClientProvider client={createQueryClient()}>

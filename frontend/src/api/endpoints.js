@@ -28,9 +28,21 @@ export const api = {
 
   users: {
     list: (signal) => request('/users', { signal }),
-    create: (body) => request('/users', { method: 'POST', body }),
+    /** Super Admin: one-time link for an existing administrator who has no password. */
+    sendActivation: (id) => request(`/users/${seg(id)}/activation-invitation`, { method: 'POST', body: {} }),
     update: (id, body) => request(`/users/${seg(id)}`, { method: 'PATCH', body }),
     delete: (id) => request(`/users/${seg(id)}`, { method: 'DELETE' }),
+  },
+
+  invitations: {
+    /** @param {'pending'|'all'} [status] */
+    list: (status = 'pending', signal) => request('/invitations', { query: { status }, signal }),
+    create: (body) => request('/invitations', { method: 'POST', body }),
+    resend: (id) => request(`/invitations/${seg(id)}/resend`, { method: 'POST' }),
+    revoke: (id) => request(`/invitations/${seg(id)}`, { method: 'DELETE' }),
+    /** Public: the invitation token is the credential, so no session token is sent. */
+    validate: (token, signal) => request('/invitations/validate', { method: 'POST', body: { token }, auth: false, signal }),
+    accept: (body) => request('/invitations/accept', { method: 'POST', body, auth: false }),
   },
 
   audit: {
