@@ -511,3 +511,27 @@ describe('Epi Well waitlist', () => {
     assert.ok(!res.text.includes('neondb_owner'));
   });
 });
+
+describe('POST /api/v1/submissions/:application/:formType', () => {
+  const path = (slug) => `/api/v1/submissions/${slug}/waitlist`;
+
+  test('stores the submission under the canonical slug', async () => {
+    const res = await call(path('epiwell'), { origin: ORIGINS.epiwell, body: BODIES['epiwell/waitlist'] });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.application, 'epiwell');
+    assert.equal(stored().email, 'member@example.com');
+  });
+
+  test('the pre-rename slug "epi-well" is stored as epiwell, not rejected', async () => {
+    const res = await call(path('epi-well'), { origin: ORIGINS.epiwell, body: BODIES['epiwell/waitlist'] });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.data.application, 'epiwell');
+    assert.equal(submissionInserts(queries).length, 1);
+  });
+
+  test('unknown applications and form types are 404', async () => {
+    assert.equal((await call(path('nope'), { origin: ORIGINS.epiwell, body: {} })).status, 404);
+    const res = await call('/api/v1/submissions/epiwell/nope', { origin: ORIGINS.epiwell, body: {} });
+    assert.equal(res.status, 404);
+  });
+});

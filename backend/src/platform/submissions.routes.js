@@ -18,6 +18,7 @@ import { methodNotAllowed } from '../shared/middleware/security.js';
 import { runChain } from './runChain.js';
 
 const ENVELOPE_KEYS = new Set(['application', 'formType', 'data']);
+const LEGACY_SLUGS = Object.freeze({ 'epi-well': 'epiwell' });
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -94,7 +95,8 @@ export function createSubmissionsRouter(applications) {
     .route('/:application/:formType')
     .post(requireJson, (req, res, next) => {
       const { application, formType } = req.params;
-      const app = applicationsBySlug.get(application);
+      // The Epi Well proxy still forwards the pre-rename slug "epi-well".
+      const app = applicationsBySlug.get(LEGACY_SLUGS[application] ?? application);
       if (!app) {
         return res.status(404).json({
           status: 'error',
