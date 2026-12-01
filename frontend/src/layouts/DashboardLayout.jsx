@@ -79,10 +79,10 @@ export default function DashboardLayout() {
   }, [menuOpen]);
 
   return (
-    <div className="flex min-h-screen bg-purple-500" style={{ backgroundColor: '#9670d9' }}>
-      <div className="flex w-full flex-col lg:flex-row rounded-3xl overflow-hidden" style={{ backgroundColor: 'var(--bg-main)', margin: '20px' }}>
+    <div className="flex min-h-screen bg-purple-500 p-0 sm:p-3 lg:p-5" style={{ backgroundColor: '#9670d9' }}>
+      <div className="flex w-full min-w-0 flex-col overflow-clip rounded-none sm:rounded-3xl lg:flex-row" style={{ backgroundColor: 'var(--bg-main)' }}>
       {/* Desktop sidebar */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-line bg-surface lg:flex transition-all duration-300" style={{ boxShadow: '0 2px 8px rgba(150, 112, 217, 0.06)' }}>
+      <aside className="hidden w-64 shrink-0 flex-col lg:sticky lg:top-5 lg:h-[calc(100vh-2.5rem)] border-r border-line bg-surface lg:flex transition-all duration-300" style={{ boxShadow: '0 2px 8px rgba(150, 112, 217, 0.06)' }}>
         <div className="flex h-16 items-center px-5">
           <div className="flex items-center gap-2">
             <div className="h-10 w-10 rounded-lg bg-accent flex items-center justify-center">
@@ -123,7 +123,7 @@ export default function DashboardLayout() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-surface px-4 lg:hidden transition-all duration-300" style={{ boxShadow: '0 2px 8px rgba(150, 112, 217, 0.06)' }}>
+        <header className="sticky top-0 z-30 flex h-14 sm:h-16 items-center gap-3 border-b border-line bg-surface px-4 lg:hidden transition-all duration-300" style={{ boxShadow: '0 2px 8px rgba(150, 112, 217, 0.06)' }}>
           <button type="button" aria-label="Open menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)} className="rounded-lg p-2 text-fg hover:bg-surface-3 transition-smooth">
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -134,7 +134,7 @@ export default function DashboardLayout() {
             <span className="font-semibold text-fg">EPI Dashboard</span>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
           <Outlet />
         </main>
       </div>

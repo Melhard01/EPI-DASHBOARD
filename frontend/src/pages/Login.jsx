@@ -44,8 +44,8 @@ export default function Login() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-surface-2 px-4">
-      <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-8 shadow-sm">
+    <div className="flex min-h-screen items-center justify-center bg-surface-2 px-4 py-8">
+      <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-sm sm:p-8">
         <div className="mb-6 text-center">
           <h1 className="text-2xl font-semibold">Admin Dashboard</h1>
           <p className="mt-2 text-sm text-muted">Sign in to your account</p>

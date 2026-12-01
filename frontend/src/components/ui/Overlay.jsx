@@ -57,13 +57,13 @@ function Overlay({ open, title, onClose, children, footer, side }) {
         tabIndex={-1}
         className={`${panel} flex max-h-full flex-col overflow-hidden border border-line bg-surface shadow-xl outline-none`}
       >
-        <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
+        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5 sm:py-4">
           <h2 className="truncate text-base font-semibold">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-muted hover:bg-surface-3">
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </header>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5">{children}</div>
         {footer && <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3">{footer}</footer>}
       </div>
     </div>

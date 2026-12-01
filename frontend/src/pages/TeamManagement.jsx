@@ -128,13 +128,12 @@ function UserFormModal({ user, applications, onClose, onInvited }) {
 
 function Notice({ notice, onDismiss }) {
   if (!notice) return null;
-  const tone = notice.tone === 'warning'
-    ? 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-200'
-    : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300';
+  // White text on a solid, dark-enough background in both themes (amber-700 / emerald-700 reach ~5:1 contrast).
+  const tone = notice.tone === 'warning' ? 'bg-amber-700 text-white' : 'bg-emerald-700 text-white';
   return (
     <div role="status" className={`flex items-start justify-between gap-3 rounded-lg px-4 py-3 text-sm ${tone}`}>
-      <p>{notice.text}</p>
-      <button type="button" onClick={onDismiss} className="shrink-0 font-medium underline" aria-label="Dismiss message">Dismiss</button>
+      <p className="text-white">{notice.text}</p>
+      <button type="button" onClick={onDismiss} className="shrink-0 font-medium text-white underline" aria-label="Dismiss message">Dismiss</button>
     </div>
   );
 }
@@ -199,7 +198,7 @@ function PendingInvitations({ applicationName, onNotice }) {
                     </Badge>
                   </td>
                   <td className="px-4 py-3 sm:px-5">
-                    <div className="flex justify-end gap-2">
+                    <div className="flex flex-wrap justify-end gap-2">
                       <Button size="sm" disabled={busy} onClick={() => resend.mutate(invitation.id)} aria-label={`Resend invitation to ${invitation.email}`}>Resend</Button>
                       <Button
                         size="sm"
@@ -317,7 +316,7 @@ export default function TeamManagement() {
                         )}
                       </td>
                       <td className="px-4 py-3 sm:px-5">
-                        <div className="flex justify-end gap-2">
+                        <div className="flex flex-wrap justify-end gap-2">
                           <Button size="sm" onClick={() => setEditing(user)} aria-label={`Edit ${user.email}`}>Edit</Button>
                           {user.hasPassword === false && !disabled && (
                             <Button

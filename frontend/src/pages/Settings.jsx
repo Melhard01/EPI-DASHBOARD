@@ -21,7 +21,7 @@ export default function Settings() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold" style={{ color: '#000000' }}>Settings</h1>
+        <h1 className="text-lg font-semibold sm:text-xl" style={{ color: '#000000' }}>Settings</h1>
         <p className="mt-1 text-sm" style={{ color: '#000000' }}>Your account and how the dashboard looks for you.</p>
       </div>
 

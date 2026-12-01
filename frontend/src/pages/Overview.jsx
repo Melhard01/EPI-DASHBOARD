@@ -22,8 +22,8 @@ function StatCard({ label, value, hint, to }) {
   const body = (
     <div className="card-premium p-4 sm:p-5 md:p-6">
       <p className="text-xs sm:text-xs md:text-sm font-400 uppercase tracking-wider text-muted">{label}</p>
-      <p className="mt-3 text-3xl sm:text-4xl md:text-5xl font-300 tabular-nums text-fg">{value}</p>
-      {hint && <p className="mt-2 text-xs sm:text-xs md:text-sm font-400 text-muted">{hint}</p>}
+      <p className="mt-3 text-2xl sm:text-4xl md:text-5xl font-300 tabular-nums break-all text-fg">{value}</p>
+      {hint && <p className="mt-2 break-words text-xs sm:text-xs md:text-sm font-400 text-muted">{hint}</p>}
     </div>
   );
   return to ? <Link to={to} className="block transition-smooth">{body}</Link> : body;
@@ -73,7 +73,7 @@ function Recent({ applicationName }) {
         <li key={`${item.application}/${item.submissionId}`}>
           <Link
             to={`/submissions?open=${item.application}/${item.formType}/${item.submissionId}`}
-            className="flex items-center gap-3 px-5 py-3 transition-smooth hover:bg-surface-2"
+            className="flex items-center gap-3 px-4 py-3 transition-smooth hover:bg-surface-2 sm:px-5"
           >
             <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${item.isRead ? 'bg-transparent' : 'bg-accent'}`} aria-hidden="true" />
             <span className="min-w-0 flex-1">
