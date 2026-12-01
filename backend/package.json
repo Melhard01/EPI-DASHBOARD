@@ -15,7 +15,8 @@
     "db:migrate": "node scripts/migrate.js",
     "test:db": "NODE_ENV=test node --env-file-if-exists=.env --test --test-concurrency=1 tests/*.test.js",
     "dev:token": "node scripts/dev-token.js",
-    "admin:create": "node scripts/create-super-admin.js"
+    "admin:create": "node scripts/create-super-admin.js",
+    "epiwell:backfill": "node scripts/backfill-epiwell-waitlist.js"
   },
   "dependencies": {
     "bcrypt": "^5.1.1",
