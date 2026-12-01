@@ -101,8 +101,7 @@ export function cors({ apiBase }) {
           ? policy.isAnyPublicAllowed(origin)
           : policy.isPublicAllowed(routeClass.slug, origin);
 
-    // Allow admin routes from any origin (auth still required for requests)
-    if (allowed || (routeClass.kind === 'admin' && origin)) {
+    if (allowed) {
       res.set('Access-Control-Allow-Origin', origin);
       res.set('Access-Control-Expose-Headers', EXPOSED_HEADERS);
       if (routeClass.kind === 'admin') res.set('Access-Control-Allow-Credentials', 'true');
@@ -111,8 +110,7 @@ export function cors({ apiBase }) {
     const isPreflight = req.method === 'OPTIONS' && req.headers['access-control-request-method'];
     if (!isPreflight) return next();
 
-    // Allow admin routes from any origin for now (admin auth is still required)
-    if (routeClass.kind !== 'admin' && !allowed) return next(new AppError('Origin not allowed', 403));
+    if (!allowed) return next(new AppError('Origin not allowed', 403));
 
     const methods = routeClass.kind === 'admin' ? ADMIN_METHODS : PUBLIC_METHODS;
     const headers = routeClass.kind === 'admin' ? ADMIN_HEADERS : PUBLIC_HEADERS;
@@ -141,10 +139,9 @@ export function cors({ apiBase }) {
 export function requireAllowedOrigin(slug) {
   return function enforceAllowedOrigin(req, res, next) {
     const origin = originOf(req);
-    // Temporarily allow any origin for form submissions (testing)
-    // if (origin && !req.app.locals.corsPolicy.isPublicAllowed(slug, origin)) {
-    //   return next(new AppError('Origin not allowed', 403));
-    // }
+    if (origin && !req.app.locals.corsPolicy.isPublicAllowed(slug, origin)) {
+      return next(new AppError('Origin not allowed', 403));
+    }
     return next();
   };
 }
@@ -156,13 +153,11 @@ export function requireAllowedOrigin(slug) {
  */
 export function requireAdminOrigin(req, res, next) {
   const origin = originOf(req);
-  // Temporarily allow any origin for admin routes (auth is still required)
-  // if (origin && !req.app.locals.corsPolicy.isAdminAllowed(origin)) {
-  //   return next(new AppError('Origin not allowed', 403));
-  // }
-  // Allow requests without Origin header (server-to-server, curl)
-  // if (!origin && UNSAFE_METHODS.has(req.method)) {
-  //   return next(new AppError('Origin header required', 403));
-  // }
+  if (origin && !req.app.locals.corsPolicy.isAdminAllowed(origin)) {
+    return next(new AppError('Origin not allowed', 403));
+  }
+  if (!origin && UNSAFE_METHODS.has(req.method)) {
+    return next(new AppError('Origin header required', 403));
+  }
   return next();
 }
